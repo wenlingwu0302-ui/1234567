@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>東亞移民至美國流量（3D 地圖）</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts-gl@2/dist/echarts-gl.min.js"></script>
+<style>
+  body { font-family: "Microsoft JhengHei", "Noto Sans TC", Arial, sans-serif; margin: 20px; background: #0b1020; color: #eee; }
+  h1 { font-size: 22px; margin-bottom: 4px; color: #fff; }
+  .subtitle { color: #ccc; margin-bottom: 12px; font-size: 14px; }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  #chart { width: 100%; height: 640px; background: #050814; border-radius: 8px; }
+  .controls { margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  #playPause { padding: 8px 16px; font-size: 14px; cursor: pointer; border: 1px solid #888; border-radius: 4px; background: #1f2a44; color: #fff; }
+  #playPause:hover { background: #2d3d63; }
+  #timeline { flex: 1; min-width: 220px; }
+  #periodLabel { font-size: 16px; font-weight: bold; min-width: 160px; color: #fff; }
+  .total { font-size: 13px; color: #ddd; margin-left: auto; }
+  .source { margin-top: 14px; font-size: 13px; color: #ddd; }
+  .note { margin-top: 6px; font-size: 12px; color: #bbb; line-height: 1.5; }
+  .legend { margin-top: 8px; font-size: 13px; color: #ddd; }
+  .dot { display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>東亞各國/地區移民至美國流量（3D 地圖）</h1>
+  <div class="subtitle">線條粗細代表該國/地區在當期東亞移民合計中的比例；可拖曳旋轉地球、滾輪縮放</div>
+  <div id="chart"></div>
+  <div class="controls">
+    <button id="playPause">⏸ 暫停</button>
+    <span id="periodLabel"></span>
+    <input id="timeline" type="range" min="0" max="0" value="0" step="1">
+    <span class="total" id="totalLabel"></span>
+  </div>
+  <div class="legend" id="legend"></div>
+  <div class="source"><strong>資料來源：</strong>美國國土安全部移民統計年鑑 2022（Yearbook of Immigration Statistics 2022, U.S. Department of Homeland Security）</div>
+  <div class="note">說明：選取課本常見東亞國家/地區（中國、日本、韓國、台灣、香港）。資料取自 Table 2（Region and Country of Last Residence）。線條粗細依「該國佔當期東亞五地合計之比例」繪製；滑鼠移至起點可查看人數與比例。Korea 依原表註含南北韓。</div>
+</div>
+<script>
+const DATA = {"labels": ["1820 to 1829", "1830 to 1839", "1840 to 1849", "1850 to 1859", "1860 to 1869", "1870 to 1879", "1880 to 1889", "1890 to 1899", "1900 to 1909", "1910 to 1919", "1920 to 1929", "1930 to 1939", "1940 to 1949", "1950 to 1959", "1960 to 1969", "1970 to 1979", "1980 to 1989", "1990 to 1999", "2000 to 2009", "2010 to 2019", "2020", "2021", "2022"], "countries": ["China（中國）", "Hong Kong（香港）", "Japan（日本）", "Korea（韓國/朝鮮）", "Taiwan（台灣）"], "values": [[3, 8, 32, 35933, 54028, 133139, 65797, 15268, 19884, 20916, 30648, 5874, 16072, 8836, 14060, 17627, 170897, 342058, 591711, 707314, 39642, 48072, 62022], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13781, 67047, 117350, 112132, 116894, 57583, 27341, 2143, 1602, 2564], [0, 0, 0, 0, 138, 193, 1583, 13998, 139712, 77125, 42057, 2683, 1557, 41968, 40956, 52812, 44150, 66582, 84552, 59145, 4153, 4336, 4248], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 83, 4845, 27048, 241192, 322708, 179770, 209758, 201059, 16021, 12352, 14899], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 721, 15657, 83155, 119051, 132647, 92657, 53860, 4759, 4233, 4714]], "colors": ["#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F"], "coords": [[116.4, 39.9], [114.17, 22.32], [139.69, 35.69], [126.98, 37.57], [121.56, 25.03]], "usCoord": [-77.04, 38.91]};
+const chart = echarts.init(document.getElementById('chart'));
+const timeline = document.getElementById('timeline');
+const periodLabel = document.getElementById('periodLabel');
+const totalLabel = document.getElementById('totalLabel');
+const playPauseBtn = document.getElementById('playPause');
+const legendEl = document.getElementById('legend');
+
+legendEl.innerHTML = DATA.countries.map((c,i) => `<span style="margin-right:14px;"><span class="dot" style="background:${DATA.colors[i]}"></span>${c}</span>`).join('');
+
+timeline.max = DATA.labels.length - 1;
+let idx = 0;
+let playing = true;
+let timer = null;
+const INTERVAL = 1800;
+
+function buildOption(i) {
+  const period = DATA.labels[i];
+  const values = DATA.countries.map((c, ci) => DATA.values[ci][i]);
+  const total = values.reduce((a,b) => a + b, 0);
+
+  const linesData = [];
+  const scatterData = [];
+  DATA.countries.forEach((c, ci) => {
+    const v = values[ci];
+    const pct = total > 0 ? (v / total * 100) : 0;
+    // line width scaled by proportion (min visible)
+    const width = Math.max(0.5, pct / 3); // 0-100% -> 0-33 scaled
+    linesData.push({
+      coords: [DATA.coords[ci], DATA.usCoord],
+      value: v,
+      pct: pct,
+      name: c,
+      lineStyle: {
+        color: DATA.colors[ci],
+        width: width,
+        opacity: 0.85
+      }
+    });
+    scatterData.push({
+      name: c,
+      value: [DATA.coords[ci][0], DATA.coords[ci][1], 0],
+      country: c,
+      v: v,
+      pct: pct,
+      itemStyle: { color: DATA.colors[ci] },
+      symbolSize: Math.max(6, Math.sqrt(v) / 20)
+    });
+  });
+  // US point
+  scatterData.push({
+    name: '美國 United States',
+    value: [DATA.usCoord[0], DATA.usCoord[1], 0],
+    country: '美國 United States',
+    v: total,
+    pct: 100,
+    itemStyle: { color: '#FFD166' },
+    symbolSize: 14
+  });
+
+  return {
+    backgroundColor: '#050814',
+    title: {
+      text: period + '  東亞各國移民流入美國',
+      left: 'center',
+      top: 10,
+      textStyle: { color: '#fff', fontSize: 18 }
+    },
+    tooltip: {
+      formatter: function(p) {
+        if (p.seriesType === 'lines3D') {
+          const d = p.data;
+          return d.name + ' → 美國' +
+                 '<br/>人數：' + Number(d.value).toLocaleString() +
+                 '<br/>佔當期東亞合計：' + d.pct.toFixed(2) + '%';
+        }
+        if (p.seriesType === 'scatter3D') {
+          const d = p.data;
+          if (d.country === '美國 United States') {
+            return d.country + '<br/>當期東亞合計流入：' + Number(d.v).toLocaleString() + ' 人';
+          }
+          return d.country + '<br/>人數：' + Number(d.v).toLocaleString() +
+                 '<br/>佔當期東亞合計：' + d.pct.toFixed(2) + '%';
+        }
+        return p.name;
+      }
+    },
+    globe: {
+      baseTexture: 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-blue-marble.jpg',
+      heightTexture: 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png',
+      shading: 'lambert',
+      environment: '#050814',
+      atmosphere: { show: true, offset: 5, color: '#3a7bd5', glowPower: 6, innerGlowPower: 2 },
+      light: {
+        ambient: { intensity: 0.6 },
+        main: { intensity: 1.2, alpha: 30, beta: -30 }
+      },
+      viewControl: {
+        autoRotate: false,
+        alpha: 25,
+        beta: 190,  // center view roughly between East Asia and US
+        distance: 180,
+        minDistance: 80,
+        maxDistance: 400
+      }
+    },
+    series: [
+      {
+        type: 'lines3D',
+        coordinateSystem: 'globe',
+        blendMode: 'lighter',
+        polyline: false,
+        effect: {
+          show: true,
+          period: 4,
+          trailWidth: 2,
+          trailLength: 0.15,
+          trailOpacity: 0.8,
+          constantSpeed: 40
+        },
+        lineStyle: { width: 2, opacity: 0.6 },
+        data: linesData
+      },
+      {
+        type: 'scatter3D',
+        coordinateSystem: 'globe',
+        blendMode: 'lighter',
+        label: {
+          show: true,
+          position: 'right',
+          formatter: function(p) { return p.data.country; },
+          textStyle: { color: '#fff', fontSize: 11, backgroundColor: 'rgba(0,0,0,0.4)', padding: [2,4] }
+        },
+        data: scatterData
+      }
+    ]
+  };
+}
+
+function render(i) {
+  idx = i;
+  timeline.value = i;
+  periodLabel.textContent = '時間段：' + DATA.labels[i];
+  const values = DATA.countries.map((c, ci) => DATA.values[ci][i]);
+  const total = values.reduce((a,b) => a + b, 0);
+  totalLabel.textContent = '本期東亞合計：' + Number(total).toLocaleString() + ' 人';
+  chart.setOption(buildOption(i), true);
+}
+
+function play() {
+  playing = true;
+  playPauseBtn.textContent = '⏸ 暫停';
+  if (timer) clearInterval(timer);
+  timer = setInterval(() => {
+    let next = idx + 1;
+    if (next >= DATA.labels.length) next = 0;
+    render(next);
+  }, INTERVAL);
+}
+function pause() {
+  playing = false;
+  playPauseBtn.textContent = '▶ 播放';
+  if (timer) { clearInterval(timer); timer = null; }
+}
+
+playPauseBtn.addEventListener('click', () => { if (playing) pause(); else play(); });
+timeline.addEventListener('input', (e) => {
+  render(parseInt(e.target.value, 10));
+  if (playing) { pause(); play(); }
+});
+window.addEventListener('resize', () => chart.resize());
+
+render(0);
+play();
+</script>
+</body>
+</html>

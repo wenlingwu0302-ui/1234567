@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>東亞各國移民至美國流量（桑基圖）</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<style>
+  body { font-family: "Microsoft JhengHei", "Noto Sans TC", Arial, sans-serif; margin: 24px; background: #fafafa; color: #222; }
+  h1 { font-size: 22px; margin-bottom: 4px; }
+  .subtitle { color: #555; margin-bottom: 14px; font-size: 14px; }
+  .wrap { max-width: 1200px; background: #fff; padding: 20px 24px 16px 24px; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.1); }
+  #chart { width: 100%; height: 520px; }
+  .controls { margin-top: 10px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  #playPause { padding: 8px 16px; font-size: 14px; cursor: pointer; border: 1px solid #888; border-radius: 4px; background: #f3f3f3; }
+  #playPause:hover { background: #e8e8e8; }
+  #timeline { flex: 1; min-width: 220px; }
+  #periodLabel { font-size: 16px; font-weight: bold; min-width: 130px; }
+  .source { margin-top: 16px; font-size: 13px; color: #444; }
+  .note { margin-top: 6px; font-size: 12px; color: #666; }
+  .total { font-size: 13px; color: #333; margin-left: auto; }
+</style>
+</head>
+<body>
+  <h1>東亞各國/地區移民至美國流量變化（桑基圖）</h1>
+  <div class="subtitle">依時間段播放各國（最後居住地）移入美國的人數流量</div>
+  <div class="wrap">
+    <div id="chart"></div>
+    <div class="controls">
+      <button id="playPause">⏸ 暫停</button>
+      <span id="periodLabel"></span>
+      <input id="timeline" type="range" min="0" max="0" value="0" step="1">
+      <span class="total" id="totalLabel"></span>
+    </div>
+    <div class="source"><strong>資料來源：</strong>美國國土安全部移民統計年鑑 2022（Yearbook of Immigration Statistics 2022, U.S. Department of Homeland Security）</div>
+    <div class="note">說明：資料取自 Table 2（Persons Obtaining Lawful Permanent Resident Status by Region and Country of Last Residence）。東亞範圍採表中可單獨列出的 China、Hong Kong、Japan、Korea（表註含南北韓）、Taiwan；Macau/Mongolia 未於 Table 2 單獨列出。數值為該時間段取得 LPR 人數。</div>
+  </div>
+<script>
+const DATA = {"labels": ["1820 to 1829", "1830 to 1839", "1840 to 1849", "1850 to 1859", "1860 to 1869", "1870 to 1879", "1880 to 1889", "1890 to 1899", "1900 to 1909", "1910 to 1919", "1920 to 1929", "1930 to 1939", "1940 to 1949", "1950 to 1959", "1960 to 1969", "1970 to 1979", "1980 to 1989", "1990 to 1999", "2000 to 2009", "2010 to 2019", "2020", "2021", "2022"], "countries": ["China（中國）", "Hong Kong（香港）", "Japan（日本）", "Korea（韓國/朝鮮）", "Taiwan（台灣）"], "values": [[3, 8, 32, 35933, 54028, 133139, 65797, 15268, 19884, 20916, 30648, 5874, 16072, 8836, 14060, 17627, 170897, 342058, 591711, 707314, 39642, 48072, 62022], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13781, 67047, 117350, 112132, 116894, 57583, 27341, 2143, 1602, 2564], [0, 0, 0, 0, 138, 193, 1583, 13998, 139712, 77125, 42057, 2683, 1557, 41968, 40956, 52812, 44150, 66582, 84552, 59145, 4153, 4336, 4248], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 83, 4845, 27048, 241192, 322708, 179770, 209758, 201059, 16021, 12352, 14899], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 721, 15657, 83155, 119051, 132647, 92657, 53860, 4759, 4233, 4714]], "colors": ["#4E79A7", "#F28E2B", "#E15759", "#76B7B2", "#59A14F"]};
+const chart = echarts.init(document.getElementById('chart'));
+const timeline = document.getElementById('timeline');
+const periodLabel = document.getElementById('periodLabel');
+const totalLabel = document.getElementById('totalLabel');
+const playPauseBtn = document.getElementById('playPause');
+
+timeline.max = DATA.labels.length - 1;
+let idx = 0;
+let playing = true;
+let timer = null;
+const INTERVAL = 1800; // ms
+
+function buildOption(i) {
+  const period = DATA.labels[i];
+  const values = DATA.countries.map((c, ci) => DATA.values[ci][i]);
+  const total = values.reduce((a,b) => a + b, 0);
+
+  // nodes
+  const nodes = [];
+  DATA.countries.forEach((c, ci) => {
+    nodes.push({ name: c, itemStyle: { color: DATA.colors[ci] } });
+  });
+  nodes.push({ name: '美國 United States', itemStyle: { color: '#B07AA1' } });
+
+  // links (skip zero to avoid sankey issues)
+  const links = [];
+  DATA.countries.forEach((c, ci) => {
+    const v = values[ci];
+    if (v > 0) {
+      links.push({
+        source: c,
+        target: '美國 United States',
+        value: v,
+        lineStyle: { color: 'source', opacity: 0.45 }
+      });
+    }
+  });
+  // if all zero, show a placeholder
+  if (links.length === 0) {
+    DATA.countries.forEach((c, ci) => {
+      links.push({ source: c, target: '美國 United States', value: 0.0001, lineStyle: { color: 'source', opacity: 0.1 } });
+    });
+  }
+
+  return {
+    title: {
+      text: period,
+      left: 'center',
+      top: 0,
+      textStyle: { fontSize: 20 }
+    },
+    tooltip: {
+      trigger: 'item',
+      triggerOn: 'mousemove',
+      formatter: function(params) {
+        if (params.dataType === 'edge') {
+          const v = params.data.value;
+          const pct = total > 0 ? (v / total * 100).toFixed(2) : '0.00';
+          return params.data.source + ' → ' + params.data.target +
+                 '<br/>人數：' + Number(v).toLocaleString() +
+                 '<br/>佔本期東亞合計：' + pct + '%';
+        }
+        if (params.dataType === 'node') {
+          if (params.name === '美國 United States') {
+            return params.name + '<br/>本期東亞合計流入：' + Number(total).toLocaleString() + ' 人';
+          }
+          // find value
+          const ci = DATA.countries.indexOf(params.name);
+          const v = ci >= 0 ? values[ci] : 0;
+          const pct = total > 0 ? (v / total * 100).toFixed(2) : '0.00';
+          return params.name + '<br/>人數：' + Number(v).toLocaleString() + '<br/>佔比：' + pct + '%';
+        }
+        return params.name;
+      }
+    },
+    series: [{
+      type: 'sankey',
+      left: '5%',
+      right: '12%',
+      top: 50,
+      bottom: 10,
+      nodeWidth: 22,
+      nodeGap: 18,
+      layoutIterations: 32,
+      draggable: false,
+      emphasis: { focus: 'adjacency' },
+      data: nodes,
+      links: links,
+      lineStyle: { curveness: 0.5 },
+      label: {
+        show: true,
+        fontSize: 13,
+        formatter: function(p) {
+          if (p.name === '美國 United States') return p.name;
+          const ci = DATA.countries.indexOf(p.name);
+          const v = ci >= 0 ? values[ci] : 0;
+          return p.name + '  ' + Number(v).toLocaleString();
+        }
+      }
+    }]
+  };
+}
+
+function render(i) {
+  idx = i;
+  timeline.value = i;
+  periodLabel.textContent = '時間段：' + DATA.labels[i];
+  const values = DATA.countries.map((c, ci) => DATA.values[ci][i]);
+  const total = values.reduce((a,b) => a + b, 0);
+  totalLabel.textContent = '本期東亞合計：' + Number(total).toLocaleString() + ' 人';
+  chart.setOption(buildOption(i), true);
+}
+
+function play() {
+  playing = true;
+  playPauseBtn.textContent = '⏸ 暫停';
+  if (timer) clearInterval(timer);
+  timer = setInterval(() => {
+    let next = idx + 1;
+    if (next >= DATA.labels.length) next = 0; // loop
+    render(next);
+  }, INTERVAL);
+}
+
+function pause() {
+  playing = false;
+  playPauseBtn.textContent = '▶ 播放';
+  if (timer) { clearInterval(timer); timer = null; }
+}
+
+playPauseBtn.addEventListener('click', () => {
+  if (playing) pause(); else play();
+});
+
+timeline.addEventListener('input', (e) => {
+  render(parseInt(e.target.value, 10));
+  // keep playing state but reset timer so it doesn't jump immediately
+  if (playing) { pause(); play(); }
+});
+
+window.addEventListener('resize', () => chart.resize());
+
+render(0);
+play();
+</script>
+</body>
+</html>
